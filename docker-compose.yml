@@ -1,0 +1,39 @@
+services:
+
+  application:
+
+    build:
+      context: ./application
+      dockerfile: Dockerfile
+
+    image: aiops-application:1.0.0
+
+    container_name: aiops-application
+
+    ports:
+      - "127.0.0.1:8081:8081"
+
+    environment:
+      PORT: "8081"
+      APP_VERSION: "1.0.0"
+      SIMULATION_ENABLED: "true"
+
+    restart: unless-stopped
+
+    mem_limit: 512m
+    cpus: 1.0
+
+    networks:
+      - aiops-network
+
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+networks:
+
+  aiops-network:
+    driver: bridge
+    

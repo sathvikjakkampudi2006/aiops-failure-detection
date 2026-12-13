@@ -1,0 +1,11 @@
+target/
+.git/
+.gitignore
+.vscode/
+.idea/
+*.log
+*.class
+*.jar
+.env
+.env.*
+.DS_Store
