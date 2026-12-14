@@ -26,13 +26,24 @@ pipeline {
                 checkout scm
 
                 script {
+                    env.GIT_COMMIT = sh(
+                        script: 'git rev-parse HEAD',
+                        returnStdout: true
+                    ).trim()
+
+                    env.SHORT_COMMIT = sh(
+                        script: 'git rev-parse --short=7 HEAD',
+                        returnStdout: true
+                    ).trim()
+
                     env.APP_VERSION = "1.0.${env.BUILD_NUMBER}"
-                    env.IMAGE_TAG = "${env.APP_VERSION}-${env.GIT_COMMIT.take(7)}"
+                    env.IMAGE_TAG = "${env.APP_VERSION}-${env.SHORT_COMMIT}"
                     env.DOCKER_IMAGE = "${env.DOCKERHUB_REPOSITORY}:${env.IMAGE_TAG}"
                 }
 
                 sh '''
                     echo "Commit: $GIT_COMMIT"
+                    echo "Short commit: $SHORT_COMMIT"
                     echo "Application version: $APP_VERSION"
                     echo "Docker image: $DOCKER_IMAGE"
                 '''
