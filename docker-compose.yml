@@ -1,3 +1,4 @@
+name: aiops-failure-detection
 services:
 
   # ==========================================
@@ -93,7 +94,7 @@ services:
 
     ports:
       - "${MINIKUBE_GATEWAY:-192.168.49.1}:5044:5044"
-      
+
     volumes:
       - ./monitoring/logstash/logstash.conf:/usr/share/logstash/pipeline/logstash.conf:ro
 
@@ -195,4 +196,5 @@ networks:
 
   aiops-network:
     driver: bridge
+    
     
