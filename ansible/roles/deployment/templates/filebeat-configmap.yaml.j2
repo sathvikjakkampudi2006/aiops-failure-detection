@@ -1,0 +1,5 @@
+{% set configmap = lookup('file', project_root + '/kubernetes/filebeat-configmap.yaml') | from_yaml %}
+{% set config = configmap.data['filebeat.yml'] | from_yaml %}
+{% set _ = config['output.logstash'].update({'hosts': [minikube_gateway + ':' + (logstash_port | string)]}) %}
+{% set _ = configmap.data.update({'filebeat.yml': config | to_nice_yaml(indent=2, sort_keys=False)}) %}
+{{ configmap | to_nice_yaml(indent=2, sort_keys=False) }}

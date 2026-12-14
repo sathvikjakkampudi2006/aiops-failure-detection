@@ -1,0 +1,71 @@
+---
+- name: Validate Docker Compose configuration
+  ansible.builtin.command:
+    argv:
+      - "{{ docker_binary }}"
+      - compose
+      - config
+      - --quiet
+    chdir: "{{ project_root }}"
+  environment:
+    MINIKUBE_GATEWAY: "{{ minikube_gateway }}"
+  changed_when: false
+
+- name: Start centralized monitoring services
+  ansible.builtin.command:
+    argv: >-
+      {{
+        [docker_binary, 'compose', 'up', '-d']
+        + monitoring_services
+      }}
+    chdir: "{{ project_root }}"
+  environment:
+    MINIKUBE_GATEWAY: "{{ minikube_gateway }}"
+  register: monitoring_result
+  changed_when: >-
+    monitoring_result.stderr is search(
+      'Created|Recreated|Started'
+    )
+
+- name: Wait for Elasticsearch cluster health
+  ansible.builtin.uri:
+    url: "{{ elasticsearch_url }}/_cluster/health"
+    method: GET
+    return_content: true
+    status_code: 200
+  register: elasticsearch_health
+  until: >-
+    elasticsearch_health.status == 200 and
+    (elasticsearch_health.json.status | default('red'))
+    in ['green', 'yellow']
+  retries: 40
+  delay: 5
+
+- name: Wait for Kibana availability
+  ansible.builtin.uri:
+    url: "{{ kibana_url }}/api/status"
+    method: GET
+    return_content: true
+    status_code: 200
+  register: kibana_health
+  until: >-
+    kibana_health.status == 200 and
+    (kibana_health.json.status.overall.level
+    | default('unavailable')) == 'available'
+  retries: 40
+  delay: 5
+
+- name: Wait for Logstash Beats port
+  ansible.builtin.wait_for:
+    host: "{{ minikube_gateway }}"
+    port: "{{ logstash_port }}"
+    state: started
+    timeout: 180
+
+- name: Display monitoring status
+  ansible.builtin.debug:
+    msg:
+      - "Elasticsearch: {{ elasticsearch_health.json.status }}"
+      - "Kibana: {{ kibana_health.json.status.overall.level }}"
+      - "Logstash: {{ minikube_gateway }}:{{ logstash_port }}"
+      

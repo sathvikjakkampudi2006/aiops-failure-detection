@@ -1,0 +1,7 @@
+{% set daemonset = lookup('file', project_root + '/kubernetes/filebeat-daemonset.yaml') | from_yaml %}
+{% set config_content = lookup('template', 'filebeat-configmap.yaml.j2') | from_yaml %}
+{% set metadata = daemonset.spec.template.metadata %}
+{% set annotations = metadata.get('annotations', {}) %}
+{% set _ = annotations.update({'checksum/filebeat-config': config_content.data['filebeat.yml'] | hash('sha256')}) %}
+{% set _ = metadata.update({'annotations': annotations}) %}
+{{ daemonset | to_nice_yaml(indent=2, sort_keys=False) }}

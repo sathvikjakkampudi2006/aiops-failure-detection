@@ -1,0 +1,204 @@
+---
+- name: Check images available inside Minikube
+  ansible.builtin.command:
+    argv:
+      - "{{ minikube_binary }}"
+      - -p
+      - "{{ minikube_profile }}"
+      - image
+      - ls
+  register: minikube_images
+  changed_when: false
+
+- name: Load application image into Minikube
+  ansible.builtin.command:
+    argv:
+      - "{{ minikube_binary }}"
+      - -p
+      - "{{ minikube_profile }}"
+      - image
+      - load
+      - "{{ application_image }}"
+  when: >-
+    application_image not in
+    (minikube_images.stdout_lines
+    | map('regex_replace', '^docker.io/library/', '')
+    | list)
+
+- name: Load Filebeat image into Minikube
+  ansible.builtin.command:
+    argv:
+      - "{{ minikube_binary }}"
+      - -p
+      - "{{ minikube_profile }}"
+      - image
+      - load
+      - "{{ filebeat_image }}"
+  when: filebeat_image not in minikube_images.stdout_lines
+
+- name: Render Kubernetes manifests
+  ansible.builtin.template:
+    src: "{{ item }}.yaml.j2"
+    dest: "{{ runtime_directory }}/{{ item }}.yaml"
+    mode: "0644"
+  loop:
+    - application-deployment
+    - filebeat-configmap
+    - filebeat-daemonset
+
+- name: Create Kubernetes namespace
+  ansible.builtin.command:
+    argv:
+      - "{{ minikube_binary }}"
+      - -p
+      - "{{ minikube_profile }}"
+      - kubectl
+      - --
+      - apply
+      - -f
+      - "{{ project_root }}/kubernetes/namespace.yaml"
+  register: namespace_result
+  changed_when: >-
+    namespace_result.stdout is search('created|configured')
+
+- name: Apply Kubernetes application and monitoring resources
+  ansible.builtin.command:
+    argv:
+      - "{{ minikube_binary }}"
+      - -p
+      - "{{ minikube_profile }}"
+      - kubectl
+      - --
+      - apply
+      - -f
+      - "{{ item }}"
+  loop:
+    - "{{ runtime_directory }}/application-deployment.yaml"
+    - "{{ project_root }}/kubernetes/application-service.yaml"
+    - "{{ runtime_directory }}/filebeat-configmap.yaml"
+    - "{{ runtime_directory }}/filebeat-daemonset.yaml"
+  register: kubernetes_apply
+  changed_when: >-
+    kubernetes_apply.stdout is search('created|configured')
+
+- name: Wait for application rollout
+  ansible.builtin.command:
+    argv:
+      - "{{ minikube_binary }}"
+      - -p
+      - "{{ minikube_profile }}"
+      - kubectl
+      - --
+      - rollout
+      - status
+      - "deployment/{{ application_name }}"
+      - -n
+      - "{{ kubernetes_namespace }}"
+      - "--timeout={{ deployment_timeout }}"
+  changed_when: false
+
+- name: Wait for Filebeat rollout
+  ansible.builtin.command:
+    argv:
+      - "{{ minikube_binary }}"
+      - -p
+      - "{{ minikube_profile }}"
+      - kubectl
+      - --
+      - rollout
+      - status
+      - daemonset/aiops-filebeat
+      - -n
+      - "{{ kubernetes_namespace }}"
+      - "--timeout={{ deployment_timeout }}"
+  changed_when: false
+
+- name: Verify Filebeat connection to Logstash
+  ansible.builtin.command:
+    argv:
+      - "{{ minikube_binary }}"
+      - -p
+      - "{{ minikube_profile }}"
+      - kubectl
+      - --
+      - exec
+      - -n
+      - "{{ kubernetes_namespace }}"
+      - daemonset/aiops-filebeat
+      - --
+      - filebeat
+      - test
+      - output
+      - -c
+      - /etc/filebeat/filebeat.yml
+      - --strict.perms=false
+  register: filebeat_connection
+  until: filebeat_connection.rc == 0
+  retries: 12
+  delay: 5
+  changed_when: false
+
+- name: Verify application health endpoint
+  ansible.builtin.uri:
+    url: "{{ application_url }}/api/health"
+    method: GET
+    return_content: true
+    status_code: 200
+  register: application_health
+  until: >-
+    application_health.status == 200 and
+    (application_health.json.status | default('DOWN')) == 'UP'
+  retries: 20
+  delay: 3
+
+- name: Verify deployed application version
+  ansible.builtin.uri:
+    url: "{{ application_url }}/api/version"
+    method: GET
+    return_content: true
+    status_code: 200
+  register: deployed_version
+  until: >-
+    deployed_version.status == 200 and
+    (deployed_version.json.version | default(''))
+    == (application_version | string)
+  retries: 10
+  delay: 3
+
+- name: Verify application processing endpoint
+  ansible.builtin.uri:
+    url: "{{ application_url }}/api/process"
+    method: GET
+    return_content: true
+    status_code: 200
+  register: processing_result
+
+- name: Get Kubernetes application resources
+  ansible.builtin.command:
+    argv:
+      - "{{ minikube_binary }}"
+      - -p
+      - "{{ minikube_profile }}"
+      - kubectl
+      - --
+      - get
+      - all
+      - -n
+      - "{{ kubernetes_namespace }}"
+  register: kubernetes_resources
+  changed_when: false
+
+- name: Display Kubernetes resources
+  ansible.builtin.debug:
+    var: kubernetes_resources.stdout_lines
+
+- name: Display successful deployment
+  ansible.builtin.debug:
+    msg:
+      - "Application successfully deployed"
+      - "Application version: {{ deployed_version.json.version }}"
+      - "Application health: {{ application_health.json.status }}"
+      - "Application URL: {{ application_url }}"
+      - "Processing result: {{ processing_result.json.status }}"
+      - "Centralized logging connection verified"
+      

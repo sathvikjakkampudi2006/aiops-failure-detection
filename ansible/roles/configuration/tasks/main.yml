@@ -1,0 +1,106 @@
+---
+- name: Verify Docker daemon is accessible
+  ansible.builtin.command:
+    argv:
+      - "{{ docker_binary }}"
+      - info
+  changed_when: false
+
+- name: Verify Docker Compose is installed
+  ansible.builtin.command:
+    argv:
+      - "{{ docker_binary }}"
+      - compose
+      - version
+  changed_when: false
+
+- name: Verify Minikube is installed
+  ansible.builtin.command:
+    argv:
+      - "{{ minikube_binary }}"
+      - version
+  changed_when: false
+
+- name: Check Minikube status
+  ansible.builtin.command:
+    argv:
+      - "{{ minikube_binary }}"
+      - -p
+      - "{{ minikube_profile }}"
+      - status
+      - -o
+      - json
+  register: minikube_status
+  changed_when: false
+  failed_when: false
+
+- name: Start Minikube if it is not running
+  ansible.builtin.command:
+    argv:
+      - "{{ minikube_binary }}"
+      - -p
+      - "{{ minikube_profile }}"
+      - start
+      - --driver=docker
+  when: minikube_status.rc != 0
+
+- name: Wait for Kubernetes node readiness
+  ansible.builtin.command:
+    argv:
+      - "{{ minikube_binary }}"
+      - -p
+      - "{{ minikube_profile }}"
+      - kubectl
+      - --
+      - wait
+      - --for=condition=Ready
+      - node
+      - --all
+      - "--timeout={{ deployment_timeout }}"
+  changed_when: false
+
+- name: Discover Minikube network gateway
+  ansible.builtin.command:
+    argv:
+      - "{{ docker_binary }}"
+      - network
+      - inspect
+      - "{{ minikube_profile }}"
+  register: minikube_network
+  changed_when: false
+
+- name: Set Minikube gateway dynamically
+  ansible.builtin.set_fact:
+    minikube_gateway: >-
+      {{ (minikube_network.stdout | from_json)[0].IPAM.Config[0].Gateway }}
+
+- name: Discover Minikube node IP
+  ansible.builtin.command:
+    argv:
+      - "{{ minikube_binary }}"
+      - -p
+      - "{{ minikube_profile }}"
+      - ip
+  register: minikube_ip_result
+  changed_when: false
+
+- name: Set application URL
+  ansible.builtin.set_fact:
+    application_url: >-
+      http://{{ minikube_ip_result.stdout | trim }}:{{ application_node_port }}
+
+- name: Create runtime configuration directory
+  ansible.builtin.file:
+    path: "{{ runtime_directory }}"
+    state: directory
+    mode: "0755"
+
+- name: Display infrastructure configuration
+  ansible.builtin.debug:
+    msg:
+      - "Project root: {{ project_root }}"
+      - "Minikube gateway: {{ minikube_gateway }}"
+      - "Application URL: {{ application_url }}"
+      - "Elasticsearch URL: {{ elasticsearch_url }}"
+      - "Kibana URL: {{ kibana_url }}"
+      

@@ -92,8 +92,8 @@ services:
       XPACK_MONITORING_ENABLED: "false"
 
     ports:
-      - "192.168.49.1:5044:5044"  
-
+      - "${MINIKUBE_GATEWAY:-192.168.49.1}:5044:5044"
+      
     volumes:
       - ./monitoring/logstash/logstash.conf:/usr/share/logstash/pipeline/logstash.conf:ro
 

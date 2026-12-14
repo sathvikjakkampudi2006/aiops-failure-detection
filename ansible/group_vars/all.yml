@@ -1,0 +1,32 @@
+---
+project_root: "{{ playbook_dir | dirname }}"
+
+minikube_profile: minikube
+
+docker_binary: /usr/bin/docker
+minikube_binary: /usr/local/bin/minikube
+
+kubernetes_namespace: aiops
+
+application_name: aiops-application
+application_version: "1.0.0"
+application_image: "aiops-application:{{ application_version }}"
+application_node_port: 30081
+
+filebeat_image: docker.elastic.co/beats/filebeat:8.17.3
+
+logstash_port: 5044
+elasticsearch_port: 9200
+kibana_port: 5601
+
+elasticsearch_url: "http://127.0.0.1:{{ elasticsearch_port }}"
+kibana_url: "http://127.0.0.1:{{ kibana_port }}"
+
+monitoring_services:
+  - elasticsearch
+  - logstash
+  - kibana
+
+deployment_timeout: 180s
+
+runtime_directory: "{{ project_root }}/.ansible-runtime"

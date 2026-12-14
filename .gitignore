@@ -33,3 +33,7 @@ logs/
 
 # Local data
 monitoring/data/
+
+# Ansible generated runtime configurations
+.ansible-runtime/
+*.retry
