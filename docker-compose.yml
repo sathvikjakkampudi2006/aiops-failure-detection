@@ -91,6 +91,9 @@ services:
       LS_JAVA_OPTS: "-Xms384m -Xmx384m"
       XPACK_MONITORING_ENABLED: "false"
 
+    ports:
+      - "192.168.49.1:5044:5044"  
+
     volumes:
       - ./monitoring/logstash/logstash.conf:/usr/share/logstash/pipeline/logstash.conf:ro
 
