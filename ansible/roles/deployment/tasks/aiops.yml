@@ -1,0 +1,168 @@
+---
+- name: Check available Kubernetes images
+  ansible.builtin.command:
+    argv:
+      - "{{ minikube_binary }}"
+      - -p
+      - "{{ minikube_profile }}"
+      - image
+      - ls
+  register: aiops_available_images
+  changed_when: false
+
+- name: Load AIOps engine image into Minikube
+  ansible.builtin.command:
+    argv:
+      - "{{ minikube_binary }}"
+      - -p
+      - "{{ minikube_profile }}"
+      - image
+      - load
+      - "{{ aiops_engine_image }}"
+  when: >-
+    aiops_engine_image not in
+    (aiops_available_images.stdout_lines
+    | map('regex_replace', '^docker.io/library/', '')
+    | map('regex_replace', '^docker.io/', '')
+    | list)
+
+- name: Render AIOps engine deployment
+  ansible.builtin.template:
+    src: aiops-deployment.yaml.j2
+    dest: "{{ runtime_directory }}/aiops-deployment.yaml"
+    mode: "0644"
+
+- name: Apply advanced Kubernetes resources
+  ansible.builtin.command:
+    argv:
+      - "{{ minikube_binary }}"
+      - -p
+      - "{{ minikube_profile }}"
+      - kubectl
+      - --
+      - apply
+      - -f
+      - "{{ item }}"
+  loop:
+    - "{{ project_root }}/kubernetes/rbac.yaml"
+    - "{{ project_root }}/kubernetes/application-pdb.yaml"
+    - "{{ project_root }}/kubernetes/hpa.yaml"
+    - "{{ runtime_directory }}/aiops-deployment.yaml"
+  register: aiops_apply
+  changed_when: aiops_apply.stdout is search('created|configured')
+
+- name: Wait for AIOps engine rollout
+  ansible.builtin.command:
+    argv:
+      - "{{ minikube_binary }}"
+      - -p
+      - "{{ minikube_profile }}"
+      - kubectl
+      - --
+      - rollout
+      - status
+      - "deployment/{{ aiops_engine_name }}"
+      - -n
+      - "{{ kubernetes_namespace }}"
+      - "--timeout={{ deployment_timeout }}"
+  changed_when: false
+
+- name: Verify AIOps model and Elasticsearch connection
+  ansible.builtin.command:
+    argv:
+      - "{{ minikube_binary }}"
+      - -p
+      - "{{ minikube_profile }}"
+      - kubectl
+      - --
+      - exec
+      - -n
+      - "{{ kubernetes_namespace }}"
+      - "deployment/{{ aiops_engine_name }}"
+      - --
+      - python
+      - -c
+      - >-
+        import os, joblib, requests;
+        joblib.load(os.environ['MODEL_PATH']);
+        response = requests.get(
+        os.environ['ELASTICSEARCH_URL'] + '/_cluster/health',
+        timeout=10);
+        response.raise_for_status();
+        assert response.json()['status'] in ['green', 'yellow'];
+        print('ML model and Elasticsearch verified')
+  register: aiops_health
+  until: aiops_health.rc == 0
+  retries: 12
+  delay: 5
+  changed_when: false
+
+- name: Verify recovery permissions
+  ansible.builtin.command:
+    argv:
+      - "{{ minikube_binary }}"
+      - -p
+      - "{{ minikube_profile }}"
+      - kubectl
+      - --
+      - auth
+      - can-i
+      - create
+      - pods
+      - --subresource=eviction
+      - -n
+      - "{{ kubernetes_namespace }}"
+      - "--as=system:serviceaccount:{{ kubernetes_namespace }}:aiops-engine"
+  register: recovery_permission
+  changed_when: false
+  failed_when: recovery_permission.stdout | trim != 'yes'
+
+- name: Verify HPA configuration
+  ansible.builtin.command:
+    argv:
+      - "{{ minikube_binary }}"
+      - -p
+      - "{{ minikube_profile }}"
+      - kubectl
+      - --
+      - get
+      - hpa
+      - aiops-application-hpa
+      - -n
+      - "{{ kubernetes_namespace }}"
+      - -o
+      - json
+  register: hpa_result
+  changed_when: false
+
+- name: Validate HPA replica limits
+  ansible.builtin.assert:
+    that:
+      - (hpa_result.stdout | from_json).spec.minReplicas == 2
+      - (hpa_result.stdout | from_json).spec.maxReplicas == 5
+
+- name: Verify Pod Disruption Budget
+  ansible.builtin.command:
+    argv:
+      - "{{ minikube_binary }}"
+      - -p
+      - "{{ minikube_profile }}"
+      - kubectl
+      - --
+      - get
+      - pdb
+      - -n
+      - "{{ kubernetes_namespace }}"
+  register: pdb_result
+  changed_when: false
+
+- name: Display advanced deployment status
+  ansible.builtin.debug:
+    msg:
+      - "AIOps engine deployed successfully"
+      - "Isolation Forest model verified"
+      - "Elasticsearch connectivity verified"
+      - "Automated recovery permissions verified"
+      - "Horizontal Pod Autoscaler configured"
+      - "Pod Disruption Budget configured"
+      - "Automated recovery enabled: {{ aiops_recovery_enabled }}"

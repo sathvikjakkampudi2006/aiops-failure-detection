@@ -1,0 +1,11 @@
+{% set deployment = lookup('file', project_root + '/kubernetes/aiops-deployment.yaml') | from_yaml %}
+{% set container = deployment.spec.template.spec.containers[0] %}
+{% set _ = container.update({'image': aiops_engine_image}) %}
+{% for variable in container.env %}
+{% if variable.name == 'ELASTICSEARCH_URL' %}
+{% set _ = variable.update({'value': 'http://' + minikube_gateway + ':' + (elasticsearch_port | string)}) %}
+{% elif variable.name == 'RECOVERY_ENABLED' %}
+{% set _ = variable.update({'value': aiops_recovery_enabled | string}) %}
+{% endif %}
+{% endfor %}
+{{ deployment | to_nice_yaml(indent=2, sort_keys=False) }}

@@ -1,6 +1,7 @@
 {% set deployment = lookup('file', project_root + '/kubernetes/application-deployment.yaml') | from_yaml %}
 {% set container = deployment.spec.template.spec.containers[0] %}
 {% set _ = container.update({'image': application_image}) %}
+{% set _ = deployment.spec.update({'replicas': current_application_replicas | int}) %}
 {% for variable in container.env %}
 {% if variable.name == 'APP_VERSION' %}
 {% set _ = variable.update({'value': application_version | string}) %}

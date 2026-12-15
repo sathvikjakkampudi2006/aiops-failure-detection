@@ -103,4 +103,62 @@
       - "Application URL: {{ application_url }}"
       - "Elasticsearch URL: {{ elasticsearch_url }}"
       - "Kibana URL: {{ kibana_url }}"
-      
+
+- name: Check Metrics Server addon status
+  ansible.builtin.command:
+    argv:
+      - "{{ minikube_binary }}"
+      - -p
+      - "{{ minikube_profile }}"
+      - addons
+      - list
+      - -o
+      - json
+  register: minikube_addons
+  changed_when: false
+
+- name: Enable Kubernetes Metrics Server
+  ansible.builtin.command:
+    argv:
+      - "{{ minikube_binary }}"
+      - -p
+      - "{{ minikube_profile }}"
+      - addons
+      - enable
+      - metrics-server
+  when: >-
+    (minikube_addons.stdout | from_json)
+    .get('metrics-server', {}).get('Status', '') != 'enabled'
+
+- name: Wait for Metrics Server rollout
+  ansible.builtin.command:
+    argv:
+      - "{{ minikube_binary }}"
+      - -p
+      - "{{ minikube_profile }}"
+      - kubectl
+      - --
+      - rollout
+      - status
+      - deployment/metrics-server
+      - -n
+      - kube-system
+      - "--timeout={{ deployment_timeout }}"
+  changed_when: false
+
+- name: Verify Kubernetes Metrics API
+  ansible.builtin.command:
+    argv:
+      - "{{ minikube_binary }}"
+      - -p
+      - "{{ minikube_profile }}"
+      - kubectl
+      - --
+      - get
+      - --raw
+      - /apis/metrics.k8s.io/v1beta1/nodes
+  register: metrics_api
+  until: metrics_api.rc == 0
+  retries: 20
+  delay: 5
+  changed_when: false

@@ -9,9 +9,13 @@ minikube_binary: /usr/local/bin/minikube
 kubernetes_namespace: aiops
 
 application_name: aiops-application
-application_version: "1.0.0"
-application_image: "aiops-application:{{ application_version }}"
+application_version: "1.0.4"
+application_image: "sathvikjakkampudi/aiops-failure-detection:1.0.4-f67eaa1"
 application_node_port: 30081
+
+aiops_engine_name: aiops-engine
+aiops_engine_image: "aiops-engine:1.3.0"
+aiops_recovery_enabled: "true"
 
 filebeat_image: docker.elastic.co/beats/filebeat:8.17.3
 

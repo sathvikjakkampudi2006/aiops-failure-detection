@@ -38,3 +38,4 @@ monitoring/data/
 .ansible-runtime/
 *.retry
 aiops-engine/models/
+.jenkins-vault-token

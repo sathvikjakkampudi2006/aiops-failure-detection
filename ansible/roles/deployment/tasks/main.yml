@@ -36,6 +36,32 @@
       - "{{ filebeat_image }}"
   when: filebeat_image not in minikube_images.stdout_lines
 
+- name: Discover current application replica count
+  ansible.builtin.command:
+    argv:
+      - "{{ minikube_binary }}"
+      - -p
+      - "{{ minikube_profile }}"
+      - kubectl
+      - --
+      - get
+      - deployment
+      - "{{ application_name }}"
+      - -n
+      - "{{ kubernetes_namespace }}"
+      - -o
+      - "jsonpath={.spec.replicas}"
+  register: current_replicas
+  changed_when: false
+  failed_when: false
+
+- name: Preserve HPA-managed replica count
+  ansible.builtin.set_fact:
+    current_application_replicas: >-
+      {{ (current_replicas.stdout | int)
+      if current_replicas.rc == 0
+      else 2 }}
+
 - name: Render Kubernetes manifests
   ansible.builtin.template:
     src: "{{ item }}.yaml.j2"
@@ -201,4 +227,6 @@
       - "Application URL: {{ application_url }}"
       - "Processing result: {{ processing_result.json.status }}"
       - "Centralized logging connection verified"
-      
+
+- name: Deploy advanced AIOps components
+  ansible.builtin.import_tasks: aiops.yml
