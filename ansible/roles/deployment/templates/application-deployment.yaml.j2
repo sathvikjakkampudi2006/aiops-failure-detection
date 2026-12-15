@@ -5,6 +5,8 @@
 {% for variable in container.env %}
 {% if variable.name == 'APP_VERSION' %}
 {% set _ = variable.update({'value': application_version | string}) %}
+{% elif variable.name == 'ELASTICSEARCH_URL' %}
+{% set _ = variable.update({'value': 'http://' + minikube_gateway + ':' + (elasticsearch_port | string)}) %}
 {% endif %}
 {% endfor %}
 {{ deployment | to_nice_yaml(indent=2, sort_keys=False) }}

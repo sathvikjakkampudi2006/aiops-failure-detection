@@ -44,6 +44,9 @@ spec:
             - name: SIMULATION_ENABLED
               value: "true"
 
+            - name: ELASTICSEARCH_URL
+              value: "http://192.168.49.1:9200"
+
             - name: HOSTNAME
               valueFrom:
                 fieldRef:

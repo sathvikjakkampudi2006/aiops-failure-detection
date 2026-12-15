@@ -415,3 +415,108 @@ addEvent(
     "Application monitoring initialized",
     "online"
 );
+
+let aiopsLoading = false;
+
+async function refreshAiops() {
+
+    if (aiopsLoading) return;
+
+    aiopsLoading = true;
+
+    try {
+
+        const response = await fetch("/api/aiops", {
+            cache: "no-store",
+            signal: AbortSignal.timeout(7000)
+        });
+
+        if (!response.ok) {
+            throw new Error("Incident service unavailable");
+        }
+
+        const data = await response.json();
+
+        updateText("mlStatus", data.engine_status);
+        updateText("recoveryStatus", data.recovery_status);
+        updateText("anomalyCount", data.anomalies);
+        updateText("recoveryCount", data.requested);
+        updateText("recoverySuccess", data.successful);
+
+        updateText(
+            "recoveryRate",
+            data.completed
+                ? (100 * data.successful / data.completed).toFixed(1) + "%"
+                : "N/A"
+        );
+
+        updateText(
+            "latestAnomaly",
+            data.latest_anomaly || "None recorded"
+        );
+
+        document.getElementById("mlStatus").className =
+            data.engine_status === "Active" ? "online" : "pending";
+
+        document.getElementById("recoveryStatus").className =
+            data.recovery_status === "Enabled" ? "online" : "pending";
+
+        updateText(
+            "aiopsNote",
+            "All retained incident records across pods. Updated " +
+            new Date().toLocaleTimeString()
+        );
+
+        const rows = document.getElementById("incidentRows");
+
+        rows.replaceChildren();
+
+        for (const incident of data.incidents) {
+
+            const row = rows.insertRow();
+
+            const values = [
+                incident["@timestamp"],
+                incident.pod_name,
+                incident.event_type,
+                incident.anomaly_type,
+                incident.severity,
+                incident.recovery_action
+            ];
+
+            for (const value of values) {
+                row.insertCell().textContent = value ?? "--";
+            }
+        }
+
+    } catch (error) {
+
+        updateText("mlStatus", "Unknown");
+        updateText("recoveryStatus", "Unknown");
+
+        document.getElementById("mlStatus").className = "pending";
+        document.getElementById("recoveryStatus").className = "pending";
+
+        for (const id of [
+            "anomalyCount",
+            "recoveryCount",
+            "recoverySuccess",
+            "recoveryRate",
+            "latestAnomaly"
+        ]) {
+            updateText(id, "--");
+        }
+
+        document.getElementById("incidentRows").replaceChildren();
+
+        updateText("aiopsNote", "Incident service unavailable.");
+
+    } finally {
+
+        aiopsLoading = false;
+    }
+}
+
+refreshAiops();
+
+setInterval(refreshAiops, 10000);

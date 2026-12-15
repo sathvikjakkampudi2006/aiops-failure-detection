@@ -117,12 +117,12 @@
 
             <div class="detail">
                 <span>ML Detection</span>
-                <strong class="pending">Not connected</strong>
+                <strong id="mlStatus" class="pending">Checking...</strong>
             </div>
 
             <div class="detail">
                 <span>Automated Recovery</span>
-                <strong class="pending">Not connected</strong>
+                <strong id="recoveryStatus" class="pending">Checking...</strong>
             </div>
         </div>
 
@@ -196,6 +196,80 @@
 
             <p id="trafficStatus">Traffic generator: Stopped</p>
 
+        </div>
+
+    </section>
+
+
+    <section class="panel aiops-panel">
+
+        <h2>Intelligent Failure Detection &amp; Self-Healing</h2>
+
+        <p>Isolation Forest anomaly detection and Kubernetes recovery</p>
+
+        <section class="metrics">
+
+            <div class="card">
+                <label>Detected Anomalies</label>
+                <h2 id="anomalyCount">--</h2>
+                <small>Recorded anomalous windows</small>
+            </div>
+
+            <div class="card">
+                <label>Recovery Requests</label>
+                <h2 id="recoveryCount">--</h2>
+                <small>Automated recovery requests</small>
+            </div>
+
+            <div class="card">
+                <label>Successful Recoveries</label>
+                <h2 id="recoverySuccess">--</h2>
+                <small>Verified pod recoveries</small>
+            </div>
+
+            <div class="card">
+                <label>Recovery Success Rate</label>
+                <h2 id="recoveryRate">--</h2>
+                <small>Completed recovery outcomes</small>
+            </div>
+
+        </section>
+
+        <div class="detail">
+            <span>Latest Detected Anomaly</span>
+            <strong id="latestAnomaly">--</strong>
+        </div>
+
+        <p id="aiopsNote">Retrieving monitoring data...</p>
+
+        <div class="dashboard-links">
+            <a href="http://localhost:5601/app/dashboards"
+               target="_blank" rel="noopener noreferrer">
+                Open Kibana Monitoring Dashboards
+            </a>
+
+            <a href="http://localhost:5601/app/dashboards#/view/2d11ce35-ede7-456e-a8f3-558e2e2ed327"
+               target="_blank" rel="noopener noreferrer">
+                Open AIOps Incident Dashboard
+            </a>
+        </div>
+
+        <h2>Recent Incidents</h2>
+
+        <div class="table-wrapper">
+            <table>
+                <thead>
+                    <tr>
+                        <th>Timestamp</th>
+                        <th>Pod</th>
+                        <th>Event</th>
+                        <th>Anomaly</th>
+                        <th>Severity</th>
+                        <th>Recovery</th>
+                    </tr>
+                </thead>
+                <tbody id="incidentRows"></tbody>
+            </table>
         </div>
 
     </section>

@@ -1,7 +1,9 @@
 import time
+import requests
 import pandas as pd
 
 from config import (
+    ELASTICSEARCH_URL,
     WINDOW_SECONDS,
     POLL_INTERVAL_SECONDS,
     INGESTION_DELAY_SECONDS,
@@ -316,6 +318,25 @@ class AIOpsEngine:
                 latest_window
             )
 
+    def publish_heartbeat(self):
+
+        try:
+            response = requests.put(
+                f"{ELASTICSEARCH_URL}/aiops-engine-status/_doc/current",
+                json={
+                    "@timestamp": pd.Timestamp.now(tz="UTC").isoformat(),
+                    "status": "ACTIVE",
+                    "model": "Isolation Forest",
+                    "recovery_enabled": RECOVERY_ENABLED,
+                    "poll_interval_seconds": POLL_INTERVAL_SECONDS
+                },
+                timeout=5
+            )
+            response.raise_for_status()
+
+        except requests.RequestException as error:
+            print(f"[HEARTBEAT ERROR] {error}", flush=True)
+
     def run(self):
 
         self.initialize()
@@ -325,6 +346,7 @@ class AIOpsEngine:
             try:
 
                 self.monitor()
+                self.publish_heartbeat()
 
                 time.sleep(POLL_INTERVAL_SECONDS)
 

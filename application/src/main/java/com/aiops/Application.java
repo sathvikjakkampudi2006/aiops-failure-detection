@@ -115,6 +115,18 @@ public class Application {
         });
 
         // Main application processing endpoint
+        app.get("/api/aiops", ctx -> {
+            ctx.header("Cache-Control", "no-store");
+
+            try {
+                ctx.json(AiopsStatus.read());
+            } catch (Exception e) {
+                ctx.status(503).json(
+                    Map.of("status", "UNAVAILABLE")
+                );
+            }
+        });
+
         app.get("/api/process", ctx -> {
 
             ApplicationState.Mode mode = state.getMode();
