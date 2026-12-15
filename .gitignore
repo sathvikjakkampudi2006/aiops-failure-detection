@@ -39,3 +39,6 @@ monitoring/data/
 *.retry
 aiops-engine/models/
 .jenkins-vault-token
+
+# Temporary Vault credentials
+vault/.jenkins-token.*
