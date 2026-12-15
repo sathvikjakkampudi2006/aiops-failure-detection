@@ -10,13 +10,6 @@ The system continuously monitors application behaviour, detects
 anomalies using Isolation Forest and automatically recovers
 persistently degraded application instances.
 
-## Course Information
-
-- Course: CSE 816 - Software Production Engineering
-- Project Type: Individual Project
-- Author: Jakkampudi Sathvik
-- Roll Number: IMT2023124
-
 ## Architecture
 
 ~~~mermaid
