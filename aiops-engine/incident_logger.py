@@ -3,16 +3,12 @@ import requests
 
 from datetime import datetime, timezone
 
-from config import (
-    ELASTICSEARCH_URL,
-    INCIDENT_INDEX
-)
+from config import ELASTICSEARCH_URL, INCIDENT_INDEX
 
 
 class IncidentLogger:
 
     def __init__(self):
-
         self.session = requests.Session()
 
     def initialize_index(self):
@@ -80,41 +76,20 @@ class IncidentLogger:
             ).isoformat(),
 
             "window_start": row["window_start"].isoformat(),
-
             "pod_name": row["pod_name"],
-
             "event_type": "anomaly_detected",
-
             "anomaly_type": anomaly_type,
-
             "severity": severity,
-
             "anomaly_score": float(row["anomaly_score"]),
-
             "ml_anomaly": bool(row["ml_anomaly"]),
-
             "rule_anomaly": bool(row["rule_anomaly"]),
-
             "request_count": int(row["request_count"]),
-
             "error_rate": float(row["error_rate"]),
-
-            "avg_response_time": float(
-                row["avg_response_time"]
-            ),
-
-            "max_response_time": float(
-                row["max_response_time"]
-            ),
-
-            "p95_response_time": float(
-                row["p95_response_time"]
-            ),
-
-            "consecutive_anomalies": consecutive_anomalies,
-
+            "avg_response_time": float(row["avg_response_time"]),
+            "max_response_time": float(row["max_response_time"]),
+            "p95_response_time": float(row["p95_response_time"]),
+            "consecutive_anomalies": int(consecutive_anomalies),
             "recovery_action": "NONE",
-
             "message": (
                 f"{anomaly_type} detected on "
                 f"{row['pod_name']}"
@@ -144,6 +119,65 @@ class IncidentLogger:
 
         print(
             f"Incident recorded: "
-            f"{anomaly_type} | {row['pod_name']}"
+            f"{anomaly_type} | {row['pod_name']}",
+            flush=True
+        )
+
+    def log_recovery(self, row, status, message):
+
+        document = {
+            "@timestamp": datetime.now(
+                timezone.utc
+            ).isoformat(),
+
+            "window_start": row["window_start"].isoformat(),
+            "pod_name": row["pod_name"],
+            "event_type": "recovery_result",
+            "anomaly_type": row["anomaly_type"],
+
+            "severity": (
+                "INFO"
+                if status in ("REQUESTED", "SUCCESS")
+                else "WARNING"
+            ),
+
+            "anomaly_score": float(row["anomaly_score"]),
+            "ml_anomaly": bool(row["ml_anomaly"]),
+            "rule_anomaly": bool(row["rule_anomaly"]),
+            "request_count": int(row["request_count"]),
+            "error_rate": float(row["error_rate"]),
+            "avg_response_time": float(row["avg_response_time"]),
+            "max_response_time": float(row["max_response_time"]),
+            "p95_response_time": float(row["p95_response_time"]),
+            "recovery_action": status,
+            "message": message
+        }
+
+        key = (
+            f"recovery:{row['pod_name']}:"
+            f"{row['window_start'].isoformat()}:"
+            f"{status}"
+        )
+
+        document_id = hashlib.sha256(
+            key.encode()
+        ).hexdigest()
+
+        response = self.session.put(
+            f"{ELASTICSEARCH_URL}/{INCIDENT_INDEX}"
+            f"/_create/{document_id}",
+            json=document,
+            timeout=15
+        )
+
+        if response.status_code == 409:
+            return
+
+        response.raise_for_status()
+
+        print(
+            f"[RECOVERY RECORDED] "
+            f"{status} | {message}",
+            flush=True
         )
         

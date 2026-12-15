@@ -14,6 +14,7 @@ from log_collector import LogCollector
 from feature_extractor import extract_features
 from anomaly_detector import AnomalyDetector
 from incident_logger import IncidentLogger
+from recovery_engine import RecoveryEngine
 
 
 class AIOpsEngine:
@@ -21,14 +22,19 @@ class AIOpsEngine:
     def __init__(self):
 
         self.collector = LogCollector()
-
         self.detector = AnomalyDetector()
-
         self.incident_logger = IncidentLogger()
 
-        self.last_processed = {}
+        self.recovery_engine = (
+            RecoveryEngine()
+            if RECOVERY_ENABLED
+            else None
+        )
 
+        self.last_processed = {}
         self.anomaly_counts = {}
+        self.degradation_counts = {}
+        self.last_failure_type = {}
 
         self.monitoring_start = pd.Timestamp.now(
             tz="UTC"
@@ -52,17 +58,9 @@ class AIOpsEngine:
 
         self.incident_logger.initialize_index()
 
-        print(
-            f"Monitoring window: {WINDOW_SECONDS}s"
-        )
-
-        print(
-            f"Polling interval: {POLL_INTERVAL_SECONDS}s"
-        )
-
-        print(
-            f"Automated recovery: {RECOVERY_ENABLED}"
-        )
+        print(f"Monitoring window: {WINDOW_SECONDS}s")
+        print(f"Polling interval: {POLL_INTERVAL_SECONDS}s")
+        print(f"Automated recovery: {RECOVERY_ENABLED}")
 
         print(
             f"Monitoring started at: "
@@ -71,11 +69,22 @@ class AIOpsEngine:
 
         print("=" * 70)
 
-    def process_window(self, row):
+    def reset_counters(self, pod):
+
+        self.anomaly_counts[pod] = 0
+        self.degradation_counts[pod] = 0
+        self.last_failure_type.pop(pod, None)
+
+    def process_window(
+        self,
+        row,
+        healthy_pods,
+        latest_window
+    ):
 
         pod = row["pod_name"]
-
         window = row["window_start"]
+        anomaly_type = row["anomaly_type"]
 
         previous_window = self.last_processed.get(pod)
 
@@ -90,23 +99,21 @@ class AIOpsEngine:
             and window - previous_window
             != pd.Timedelta(seconds=WINDOW_SECONDS)
         ):
-            self.anomaly_counts[pod] = 0
+            self.reset_counters(pod)
+
+        actionable = (
+            anomaly_type in (
+                "HIGH_ERROR_RATE",
+                "HIGH_LATENCY"
+            )
+            and bool(row["ml_anomaly"])
+            and bool(row["rule_anomaly"])
+        )
 
         if row["is_anomaly"]:
 
             consecutive = (
                 self.anomaly_counts.get(pod, 0) + 1
-            )
-
-            print(
-                f"[ANOMALY] "
-                f"pod={pod} | "
-                f"type={row['anomaly_type']} | "
-                f"requests={row['request_count']} | "
-                f"error_rate={row['error_rate']:.2%} | "
-                f"latency={row['avg_response_time']:.2f}ms | "
-                f"score={row['anomaly_score']:.4f} | "
-                f"consecutive={consecutive}"
             )
 
             self.incident_logger.log_anomaly(
@@ -116,17 +123,49 @@ class AIOpsEngine:
 
             self.anomaly_counts[pod] = consecutive
 
-            if consecutive >= CONSECUTIVE_ANOMALIES:
+            if actionable:
 
-                print(
-                    f"[PERSISTENT ANOMALY] "
-                    f"{pod} | "
-                    f"Recovery not implemented yet"
-                )
+                if (
+                    self.last_failure_type.get(pod)
+                    == anomaly_type
+                ):
+
+                    self.degradation_counts[pod] = (
+                        self.degradation_counts.get(pod, 0)
+                        + 1
+                    )
+
+                else:
+
+                    self.degradation_counts[pod] = 1
+
+                self.last_failure_type[pod] = anomaly_type
+
+            else:
+
+                self.degradation_counts[pod] = 0
+                self.last_failure_type.pop(pod, None)
+
+            degradation = self.degradation_counts.get(
+                pod, 0
+            )
+
+            print(
+                f"[ANOMALY] "
+                f"pod={pod} | "
+                f"type={anomaly_type} | "
+                f"requests={row['request_count']} | "
+                f"error_rate={row['error_rate']:.2%} | "
+                f"latency={row['avg_response_time']:.2f}ms | "
+                f"score={row['anomaly_score']:.4f} | "
+                f"consecutive={consecutive} | "
+                f"degradation={degradation}",
+                flush=True
+            )
 
         else:
 
-            self.anomaly_counts[pod] = 0
+            self.reset_counters(pod)
 
             print(
                 f"[NORMAL] "
@@ -134,10 +173,88 @@ class AIOpsEngine:
                 f"requests={row['request_count']} | "
                 f"error_rate={row['error_rate']:.2%} | "
                 f"latency={row['avg_response_time']:.2f}ms | "
-                f"score={row['anomaly_score']:.4f}"
+                f"score={row['anomaly_score']:.4f}",
+                flush=True
             )
 
         self.last_processed[pod] = window
+
+        if (
+            actionable
+            and self.degradation_counts.get(pod, 0)
+            >= CONSECUTIVE_ANOMALIES
+        ):
+
+            print(
+                f"[PERSISTENT DEGRADATION] "
+                f"{pod} | {anomaly_type}",
+                flush=True
+            )
+
+            if not RECOVERY_ENABLED:
+                print("[RECOVERY DISABLED]")
+                return
+
+            if window != latest_window:
+                print("[RECOVERY SKIPPED] Historical window")
+                return
+
+            age = (
+                pd.Timestamp.now(tz="UTC") - window
+            ).total_seconds()
+
+            if age > (
+                WINDOW_SECONDS
+                + INGESTION_DELAY_SECONDS
+                + 2 * POLL_INTERVAL_SECONDS
+            ):
+                print("[RECOVERY SKIPPED] Stale observation")
+                return
+
+            ready_pods = {
+                item.metadata.name
+                for item in
+                self.recovery_engine.get_application_pods()
+                if self.recovery_engine.is_ready(item)
+            }
+
+            healthy_alternatives = (
+                healthy_pods & ready_pods
+            ) - {pod}
+
+            if not healthy_alternatives:
+
+                print(
+                    "[RECOVERY SKIPPED] "
+                    "No recently verified healthy alternative"
+                )
+
+                return
+
+            self.incident_logger.log_recovery(
+                row,
+                "REQUESTED",
+                "Persistent service degradation confirmed"
+            )
+
+            status, message = self.recovery_engine.recover(
+                pod,
+                anomaly_type
+            )
+
+            print(
+                f"[RECOVERY {status}] {message}",
+                flush=True
+            )
+
+            self.incident_logger.log_recovery(
+                row,
+                status,
+                message
+            )
+
+            if status == "SUCCESS":
+                self.reset_counters(pod)
 
     def monitor(self):
 
@@ -176,9 +293,28 @@ class AIOpsEngine:
             ["window_start", "pod_name"]
         )
 
+        latest_window = end_time - pd.Timedelta(
+            seconds=WINDOW_SECONDS
+        )
+
+        latest_predictions = predictions[
+            predictions["window_start"] == latest_window
+        ]
+
+        healthy_pods = set(
+            latest_predictions.loc[
+                ~latest_predictions["rule_anomaly"],
+                "pod_name"
+            ]
+        )
+
         for _, row in predictions.iterrows():
 
-            self.process_window(row)
+            self.process_window(
+                row,
+                healthy_pods,
+                latest_window
+            )
 
     def run(self):
 
@@ -190,22 +326,25 @@ class AIOpsEngine:
 
                 self.monitor()
 
+                time.sleep(POLL_INTERVAL_SECONDS)
+
             except KeyboardInterrupt:
 
                 print("\nMonitoring stopped")
-
                 break
 
             except Exception as error:
 
-                print(f"[MONITORING ERROR] {error}")
+                print(
+                    f"[MONITORING ERROR] {error}",
+                    flush=True
+                )
 
-            time.sleep(POLL_INTERVAL_SECONDS)
+                time.sleep(POLL_INTERVAL_SECONDS)
 
 
 if __name__ == "__main__":
 
     engine = AIOpsEngine()
-
     engine.run()
     

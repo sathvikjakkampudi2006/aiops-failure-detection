@@ -1,0 +1,11 @@
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: aiops-application-pdb
+  namespace: aiops
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      app: aiops-application
+      
